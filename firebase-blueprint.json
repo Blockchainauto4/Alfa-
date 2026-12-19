@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Configurações de trabalho, diárias e contato do supervisor pertencentes ao trabalhador autenticado.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "companyName": { "type": "string", "maxLength": 100 },
+        "supervisorName": { "type": "string", "maxLength": 100 },
+        "supervisorPhone": { "type": "string", "maxLength": 30, "pattern": "^[0-9+\\-\\s()]*$" },
+        "regularRate": { "type": "number" },
+        "sundayRate": { "type": "number" },
+        "doubleMultiplier": { "type": "number" },
+        "activeShiftId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "workerName",
+        "companyName",
+        "supervisorName",
+        "supervisorPhone",
+        "regularRate",
+        "sundayRate",
+        "doubleMultiplier",
+        "activeShiftId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkLocation": {
+      "title": "WorkLocation",
+      "description": "Local de trabalho salvo com coordenadas de referência e raio de conferência GPS.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 240 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "radiusMeters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "address", "latitude", "longitude", "radiusMeters", "createdAt", "updatedAt"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Registro individual de dia trabalhado / ponto eletrônico com geolocalização, tipo de turno e situação financeira.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["open", "on_break", "closed"] },
+        "shiftType": { "type": "string", "enum": ["normal", "dobra", "domingo", "feriado", "meia"] },
+        "entrySource": { "type": "string", "enum": ["gps", "manual"] },
+        "siteName": { "type": "string", "maxLength": 120 },
+        "clockInAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "clockOutAt": { "type": "string", "maxLength": 40 },
+        "breakMinutes": { "type": "number" },
+        "breakStartedAt": { "type": "string", "maxLength": 40 },
+        "durationMinutes": { "type": "number" },
+        "expectedAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pendente", "parcial", "pago"] },
+        "clockInGeo": { "type": "object" },
+        "clockOutGeo": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "status",
+        "shiftType",
+        "entrySource",
+        "siteName",
+        "clockInAt",
+        "clockOutAt",
+        "breakMinutes",
+        "breakStartedAt",
+        "durationMinutes",
+        "expectedAmount",
+        "paidAmount",
+        "paymentStatus",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Pagamento recebido vinculado a um ou mais turnos trabalhados.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "paidDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "method": { "type": "string", "enum": ["pix", "dinheiro", "transferencia", "outro"] },
+        "referenceLabel": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "linkedShiftIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "amount", "paidDate", "method", "referenceLabel", "notes", "linkedShiftIds", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Unidade ou cooperativa gerenciada por um coordenador, identificada por código de equipe.",
+      "type": "object",
+      "properties": {
+        "coordinatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unitName": { "type": "string", "maxLength": 100 },
+        "defaultRegularRate": { "type": "number" },
+        "defaultSundayRate": { "type": "number" },
+        "defaultDoubleMultiplier": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "coordinatorId",
+        "name",
+        "unitName",
+        "defaultRegularRate",
+        "defaultSundayRate",
+        "defaultDoubleMultiplier",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Vínculo de acesso de um trabalhador ou coordenador a uma unidade.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["coordinator", "worker"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "userId", "role", "displayName", "joinedAt"]
+    },
+    "RosterWorker": {
+      "title": "RosterWorker",
+      "description": "Trabalhador cadastrado na equipe do coordenador para alocação na grade programativa.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coordinatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 30, "pattern": "^[0-9+\\-\\s()]*$" },
+        "defaultRate": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "coordinatorId", "name", "role", "phone", "defaultRate", "active", "createdAt", "updatedAt"]
+    },
+    "ScheduleSlot": {
+      "title": "ScheduleSlot",
+      "description": "Horário da grade programativa com suporte a dupla/equipe, dobra e verificação de entrada/fechamento via QR Code.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coordinatorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "siteName": { "type": "string", "maxLength": 120 },
+        "shiftType": { "type": "string", "enum": ["normal", "dobra", "domingo", "feriado", "meia"] },
+        "workerNames": { "type": "array" },
+        "workerIds": { "type": "array" },
+        "isPairShift": { "type": "boolean" },
+        "expectedAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["agendado", "em_turno", "concluido", "falta", "cancelado"] },
+        "checkinQrCode": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkinVerifiedAt": { "type": "string", "maxLength": 40 },
+        "checkinVerifiedBy": { "type": "string", "maxLength": 128 },
+        "checkinGeo": { "type": "object" },
+        "checkoutQrCode": { "type": "string", "minLength": 4, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkoutVerifiedAt": { "type": "string", "maxLength": 40 },
+        "checkoutVerifiedBy": { "type": "string", "maxLength": 128 },
+        "checkoutGeo": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "coordinatorId",
+        "date",
+        "startTime",
+        "endTime",
+        "siteName",
+        "shiftType",
+        "workerNames",
+        "workerIds",
+        "isPairShift",
+        "expectedAmount",
+        "status",
+        "checkinQrCode",
+        "checkinVerifiedAt",
+        "checkinVerifiedBy",
+        "checkoutQrCode",
+        "checkoutVerifiedAt",
+        "checkoutVerifiedBy",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil de trabalho e parâmetros de diária isolados por usuário."
+    },
+    "/users/{userId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/WorkLocation" },
+      "description": "Locais de trabalho salvos com coordenadas de referência."
+    },
+    "/users/{userId}/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "Turnos e registros de ponto com prova de geolocalização."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Pagamentos recebidos vinculados aos dias trabalhados."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Unidade ou cooperativa gerenciada por um coordenador."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Membros com acesso autorizado à grade da unidade."
+    },
+    "/workspaces/{workspaceId}/roster/{workerId}": {
+      "schema": { "$ref": "#/entities/RosterWorker" },
+      "description": "Equipe de trabalhadores gerenciada pelo coordenador."
+    },
+    "/workspaces/{workspaceId}/scheduleSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/ScheduleSlot" },
+      "description": "Grade programativa com suporte a duplas, dobras e validação QR Code."
+    }
+  }
+}

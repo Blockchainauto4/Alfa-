@@ -1,0 +1,528 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidIsoStr(s, allowEmpty) {
+      return s is string && (allowEmpty ? s.size() == 0 || (s.size() >= 10 && s.size() <= 40) : (s.size() >= 10 && s.size() <= 40));
+    }
+
+    function isValidQrCode(q) {
+      return q is string && q.size() >= 4 && q.size() <= 80 && q.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGeoPoint(geo) {
+      return geo is map
+        && geo.keys().hasAll(['lat', 'lng', 'accuracy', 'address'])
+        && geo.keys().hasOnly(['lat', 'lng', 'accuracy', 'address'])
+        && geo.lat is number && geo.lat >= -90 && geo.lat <= 90
+        && geo.lng is number && geo.lng >= -180 && geo.lng <= 180
+        && geo.accuracy is number && geo.accuracy >= 0 && geo.accuracy <= 100000
+        && geo.address is string && geo.address.size() <= 240;
+    }
+
+    function getWorkspaceCoordinator(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.coordinatorId;
+    }
+
+    function isWorkspaceCoordinator(workspaceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && getWorkspaceCoordinator(workspaceId) == request.auth.uid;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 100
+        && data.companyName is string && data.companyName.size() <= 100
+        && data.supervisorName is string && data.supervisorName.size() <= 100
+        && data.supervisorPhone is string && data.supervisorPhone.size() <= 30 && data.supervisorPhone.matches('^[0-9+\\-\\s()]*$')
+        && data.regularRate is number && data.regularRate >= 0 && data.regularRate <= 100000
+        && data.sundayRate is number && data.sundayRate >= 0 && data.sundayRate <= 100000
+        && data.doubleMultiplier is number && data.doubleMultiplier >= 1 && data.doubleMultiplier <= 5
+        && data.activeShiftId is string && (data.activeShiftId.size() == 0 || isValidId(data.activeShiftId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkLocation(data, userId) {
+      return data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.address is string && data.address.size() <= 240
+        && data.latitude is number && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude is number && data.longitude >= -180 && data.longitude <= 180
+        && data.radiusMeters is number && data.radiusMeters >= 20 && data.radiusMeters <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShift(data, userId) {
+      return data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidDateStr(data.date)
+        && data.status in ['open', 'on_break', 'closed']
+        && data.shiftType in ['normal', 'dobra', 'domingo', 'feriado', 'meia']
+        && data.entrySource in ['gps', 'manual']
+        && data.siteName is string && data.siteName.size() <= 120
+        && isValidIsoStr(data.clockInAt, false)
+        && isValidIsoStr(data.clockOutAt, true)
+        && data.breakMinutes is number && data.breakMinutes >= 0 && data.breakMinutes <= 720
+        && isValidIsoStr(data.breakStartedAt, true)
+        && data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 1800
+        && data.expectedAmount is number && data.expectedAmount >= 0 && data.expectedAmount <= 100000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000
+        && data.paymentStatus in ['pendente', 'parcial', 'pago']
+        && (!('clockInGeo' in data) || isValidGeoPoint(data.clockInGeo))
+        && (!('clockOutGeo' in data) || isValidGeoPoint(data.clockOutGeo))
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.ownerId is string && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.amount is number && data.amount > 0 && data.amount <= 500000
+        && isValidDateStr(data.paidDate)
+        && data.method in ['pix', 'dinheiro', 'transferencia', 'outro']
+        && data.referenceLabel is string && data.referenceLabel.size() <= 120
+        && data.notes is string && data.notes.size() <= 400
+        && data.linkedShiftIds is list
+        && data.linkedShiftIds.size() <= 31
+        && (data.linkedShiftIds.size() == 0 || isValidId(data.linkedShiftIds[0]))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.coordinatorId is string && isValidId(data.coordinatorId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.unitName is string && data.unitName.size() <= 100
+        && data.defaultRegularRate is number && data.defaultRegularRate >= 0 && data.defaultRegularRate <= 100000
+        && data.defaultSundayRate is number && data.defaultSundayRate >= 0 && data.defaultSundayRate <= 100000
+        && data.defaultDoubleMultiplier is number && data.defaultDoubleMultiplier >= 1 && data.defaultDoubleMultiplier <= 5
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, workspaceId, memberId) {
+      return data.workspaceId == workspaceId && isValidId(data.workspaceId)
+        && data.userId == memberId && isValidId(data.userId)
+        && data.role in ['coordinator', 'worker']
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidRosterWorker(data, workspaceId) {
+      return data.workspaceId == workspaceId && isValidId(data.workspaceId)
+        && data.coordinatorId is string && isValidId(data.coordinatorId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role is string && data.role.size() <= 60
+        && data.phone is string && data.phone.size() <= 30 && data.phone.matches('^[0-9+\\-\\s()]*$')
+        && data.defaultRate is number && data.defaultRate >= 0 && data.defaultRate <= 100000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleSlot(data, workspaceId) {
+      return data.workspaceId == workspaceId && isValidId(data.workspaceId)
+        && data.coordinatorId is string && isValidId(data.coordinatorId)
+        && isValidDateStr(data.date)
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.siteName is string && data.siteName.size() <= 120
+        && data.shiftType in ['normal', 'dobra', 'domingo', 'feriado', 'meia']
+        && data.workerNames is list && data.workerNames.size() >= 1 && data.workerNames.size() <= 6
+        && data.workerNames[0] is string && data.workerNames[0].size() >= 1 && data.workerNames[0].size() <= 100
+        && data.workerIds is list && data.workerIds.size() <= 6
+        && (data.workerIds.size() == 0 || isValidId(data.workerIds[0]))
+        && data.isPairShift is bool
+        && data.expectedAmount is number && data.expectedAmount >= 0 && data.expectedAmount <= 100000
+        && data.status in ['agendado', 'em_turno', 'concluido', 'falta', 'cancelado']
+        && isValidQrCode(data.checkinQrCode)
+        && isValidIsoStr(data.checkinVerifiedAt, true)
+        && data.checkinVerifiedBy is string && (data.checkinVerifiedBy.size() == 0 || isValidId(data.checkinVerifiedBy))
+        && (!('checkinGeo' in data) || isValidGeoPoint(data.checkinGeo))
+        && isValidQrCode(data.checkoutQrCode)
+        && isValidIsoStr(data.checkoutVerifiedAt, true)
+        && data.checkoutVerifiedBy is string && (data.checkoutVerifiedBy.size() == 0 || isValidId(data.checkoutVerifiedBy))
+        && (!('checkoutGeo' in data) || isValidGeoPoint(data.checkoutGeo))
+        && data.notes is string && data.notes.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- /users/{userId} (strictly isolated personal profile & rates) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'workerName', 'companyName', 'supervisorName', 'supervisorPhone',
+          'regularRate', 'sundayRate', 'doubleMultiplier', 'activeShiftId', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'workerName', 'companyName', 'supervisorName', 'supervisorPhone',
+          'regularRate', 'sundayRate', 'doubleMultiplier', 'activeShiftId', 'createdAt', 'updatedAt'
+        ])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'workerName', 'companyName', 'supervisorName', 'supervisorPhone',
+            'regularRate', 'sundayRate', 'doubleMultiplier', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeShiftId', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      match /locations/{locationId} {
+        allow get: if isValidId(userId) && isValidId(locationId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(locationId)
+          && isOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'name', 'address', 'latitude', 'longitude', 'radiusMeters', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'name', 'address', 'latitude', 'longitude', 'radiusMeters', 'createdAt', 'updatedAt'
+          ])
+          && isValidWorkLocation(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(locationId)
+          && isOwner(userId)
+          && isValidWorkLocation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'address', 'latitude', 'longitude', 'radiusMeters', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(locationId) && isOwner(userId);
+      }
+
+      match /shifts/{shiftId} {
+        allow get: if isValidId(userId) && isValidId(shiftId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(shiftId)
+          && isOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'date', 'status', 'shiftType', 'entrySource', 'siteName',
+            'clockInAt', 'clockOutAt', 'breakMinutes', 'breakStartedAt',
+            'durationMinutes', 'expectedAmount', 'paidAmount', 'paymentStatus',
+            'notes', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'date', 'status', 'shiftType', 'entrySource', 'siteName',
+            'clockInAt', 'clockOutAt', 'breakMinutes', 'breakStartedAt',
+            'durationMinutes', 'expectedAmount', 'paidAmount', 'paymentStatus',
+            'clockInGeo', 'clockOutGeo', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && isValidShift(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(shiftId)
+          && isOwner(userId)
+          && isValidShift(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().status in ['open', 'on_break'] && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'breakStartedAt', 'breakMinutes', 'updatedAt'
+            ])) ||
+            (existing().status in ['open', 'on_break'] && incoming().status == 'closed' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'clockOutAt', 'clockOutGeo', 'breakStartedAt', 'breakMinutes', 'durationMinutes', 'shiftType', 'expectedAmount', 'notes', 'updatedAt'
+            ])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'shiftType', 'siteName', 'clockInAt', 'clockOutAt', 'breakMinutes',
+              'durationMinutes', 'expectedAmount', 'paidAmount', 'paymentStatus', 'notes', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paidAmount', 'paymentStatus', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(shiftId) && isOwner(userId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(paymentId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && isOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'amount', 'paidDate', 'method', 'referenceLabel', 'notes',
+            'linkedShiftIds', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'amount', 'paidDate', 'method', 'referenceLabel', 'notes',
+            'linkedShiftIds', 'createdAt', 'updatedAt'
+          ])
+          && isValidPayment(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(paymentId)
+          && isOwner(userId)
+          && isValidPayment(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount', 'paidDate', 'method', 'referenceLabel', 'notes', 'linkedShiftIds', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(paymentId) && isOwner(userId);
+      }
+    }
+
+    // ---- /workspaces/{workspaceId} (Coordinator Mode, Schedule Grid & QR Verification) ----
+    match /workspaces/{workspaceId} {
+      // No PII is stored on workspace root doc; workers fetch by exact join code
+      allow get: if isValidId(workspaceId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.coordinatorId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(workspaceId)
+        && incoming().keys().hasAll([
+          'coordinatorId', 'name', 'unitName',
+          'defaultRegularRate', 'defaultSundayRate', 'defaultDoubleMultiplier',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'coordinatorId', 'name', 'unitName',
+          'defaultRegularRate', 'defaultSundayRate', 'defaultDoubleMultiplier',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidWorkspace(incoming())
+        && incoming().coordinatorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(workspaceId)
+        && existing().coordinatorId == request.auth.uid
+        && isValidWorkspace(incoming())
+        && incoming().coordinatorId == existing().coordinatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'unitName', 'defaultRegularRate', 'defaultSundayRate', 'defaultDoubleMultiplier', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(workspaceId) && existing().coordinatorId == request.auth.uid;
+
+      // ---- /workspaces/{workspaceId}/members/{memberId} ----
+      match /members/{memberId} {
+        allow get: if isValidId(workspaceId) && isValidId(memberId) && isSignedIn()
+          && (memberId == request.auth.uid || isWorkspaceCoordinator(workspaceId));
+        allow list: if isSignedIn() && isWorkspaceCoordinator(workspaceId)
+          && resource.data.workspaceId == workspaceId;
+
+        allow create: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+          && incoming().keys().hasAll(['workspaceId', 'userId', 'role', 'displayName', 'joinedAt'])
+          && incoming().keys().hasOnly(['workspaceId', 'userId', 'role', 'displayName', 'joinedAt'])
+          && isValidWorkspaceMember(incoming(), workspaceId, memberId)
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'coordinator' && getWorkspaceCoordinator(workspaceId) == request.auth.uid) ||
+            (incoming().role == 'worker')
+          );
+
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(memberId)
+          && (memberId == request.auth.uid || isWorkspaceCoordinator(workspaceId));
+      }
+
+      // ---- /workspaces/{workspaceId}/roster/{workerId} (Coordinator-managed team roster with PII) ----
+      match /roster/{workerId} {
+        allow get: if isValidId(workspaceId) && isValidId(workerId) && isSignedIn()
+          && existing().coordinatorId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.coordinatorId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(workerId)
+          && isWorkspaceCoordinator(workspaceId)
+          && incoming().keys().hasAll([
+            'workspaceId', 'coordinatorId', 'name', 'role', 'phone', 'defaultRate', 'active', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'workspaceId', 'coordinatorId', 'name', 'role', 'phone', 'defaultRate', 'active', 'createdAt', 'updatedAt'
+          ])
+          && isValidRosterWorker(incoming(), workspaceId)
+          && incoming().coordinatorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(workerId)
+          && existing().coordinatorId == request.auth.uid
+          && isValidRosterWorker(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().coordinatorId == existing().coordinatorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'role', 'phone', 'defaultRate', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(workerId)
+          && existing().coordinatorId == request.auth.uid;
+      }
+
+      // ---- /workspaces/{workspaceId}/scheduleSlots/{slotId} (Grade Programativa + Duplas + QR Code) ----
+      match /scheduleSlots/{slotId} {
+        allow get: if isValidId(workspaceId) && isValidId(slotId) && isSignedIn()
+          && (existing().coordinatorId == request.auth.uid || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn()
+          && resource.data.workspaceId == workspaceId
+          && (resource.data.coordinatorId == request.auth.uid || isWorkspaceMember(workspaceId));
+
+        allow create: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(slotId)
+          && isWorkspaceCoordinator(workspaceId)
+          && incoming().keys().hasAll([
+            'workspaceId', 'coordinatorId', 'date', 'startTime', 'endTime', 'siteName',
+            'shiftType', 'workerNames', 'workerIds', 'isPairShift', 'expectedAmount',
+            'status', 'checkinQrCode', 'checkinVerifiedAt', 'checkinVerifiedBy',
+            'checkoutQrCode', 'checkoutVerifiedAt', 'checkoutVerifiedBy',
+            'notes', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'workspaceId', 'coordinatorId', 'date', 'startTime', 'endTime', 'siteName',
+            'shiftType', 'workerNames', 'workerIds', 'isPairShift', 'expectedAmount',
+            'status', 'checkinQrCode', 'checkinVerifiedAt', 'checkinVerifiedBy', 'checkinGeo',
+            'checkoutQrCode', 'checkoutVerifiedAt', 'checkoutVerifiedBy', 'checkoutGeo',
+            'notes', 'createdAt', 'updatedAt'
+          ])
+          && isValidScheduleSlot(incoming(), workspaceId)
+          && incoming().coordinatorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(slotId)
+          && isValidScheduleSlot(incoming(), workspaceId)
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().coordinatorId == existing().coordinatorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Tier 1: Coordinator can edit schedule details, pairs/doubles, or verify/close QR
+            (existing().coordinatorId == request.auth.uid && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'date', 'startTime', 'endTime', 'siteName', 'shiftType',
+                'workerNames', 'workerIds', 'isPairShift', 'expectedAmount', 'status', 'notes', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkinVerifiedAt', 'checkinVerifiedBy', 'checkinGeo', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkoutVerifiedAt', 'checkoutVerifiedBy', 'checkoutGeo', 'updatedAt'
+              ])
+            )) ||
+            // Tier 2: Verified workspace member can self check-in or check-out via QR (no editing rates/names)
+            (isWorkspaceMember(workspaceId) && (
+              (existing().status == 'agendado' && incoming().status == 'em_turno'
+                && incoming().checkinVerifiedBy == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'checkinVerifiedAt', 'checkinVerifiedBy', 'checkinGeo', 'updatedAt'
+                ])) ||
+              (existing().status == 'em_turno' && incoming().status == 'concluido'
+                && incoming().checkoutVerifiedBy == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'checkoutVerifiedAt', 'checkoutVerifiedBy', 'checkoutGeo', 'updatedAt'
+                ]))
+            ))
+          );
+
+        allow delete: if isVerified() && isValidId(workspaceId) && isValidId(slotId)
+          && existing().coordinatorId == request.auth.uid;
+      }
+    }
+  }
+}

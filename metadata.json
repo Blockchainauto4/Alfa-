@@ -1,0 +1,6 @@
+{
+  "name": "PontoAlfa — Ponto com GPS e Relatórios",
+  "description": "Controle de dias trabalhados, registro de ponto com geolocalização, dobras, pagamentos recebidos e relatórios automáticos prontos para enviar no WhatsApp.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
